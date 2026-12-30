@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -6,106 +5,120 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scanner inventaire</title>
   <script src="https://unpkg.com/html5-qrcode"></script>
+
   <style>
     body {
       font-family: Arial, sans-serif;
+      background: #f3f4f6;
       padding: 20px;
       text-align: center;
-      background: #f3f4f6;
+    }
+    .card {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      max-width: 500px;
+      margin: auto;
     }
     button {
-      width: 100%;
-      padding: 16px;
-      margin: 12px 0;
-      border: 0;
-      border-radius: 8px;
       background: #2563eb;
       color: white;
-      font-size: 17px;
+      border: 0;
+      border-radius: 8px;
+      padding: 14px;
+      width: 100%;
+      font-size: 16px;
+      margin-top: 15px;
     }
-    #reader { width: 100%; max-width: 500px; margin: auto; }
-    #message { margin: 15px; }
+    #reader { width: 100%; margin-top: 15px; }
+    #message { margin-top: 15px; font-weight: bold; }
   </style>
 </head>
-<body>
-  <h2>Scanner un produit</h2>
-  <p>Place le code-barres devant la caméra arrière.</p>
 
-  <div id="reader"></div>
-  <button id="start" onclick="startScanner()">Activer la caméra</button>
-  <button onclick="stopScanner()">Arrêter</button>
-  <div id="message">En attente...</div>
+<body>
+  <div class="card">
+    <h2>Scanner un produit</h2>
+    <p>Autorise l'accès à la caméra si Safari le demande.</p>
+
+    <div id="reader"></div>
+    <div id="message">Initialisation de la caméra...</div>
+
+    <button onclick="demarrerScanner()">Réessayer</button>
+  </div>
 
 <script>
-let scanner = null;
-let running = false;
-let sent = false;
+  let scanner = null;
+  let actif = false;
+  let lectureEnCours = false;
 
-async function startScanner() {
-  if (running) return;
+  async function demarrerScanner() {
+    if (actif || lectureEnCours) return;
 
-  document.getElementById("message").textContent =
-    "Activation de la caméra...";
+    try {
+      scanner = new Html5Qrcode("reader");
 
-  scanner = new Html5Qrcode("reader");
+      await scanner.start(
+        { facingMode: "environment" },
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 130 }
+        },
+        code => transmettreCode(code)
+      );
 
-  try {
-    await scanner.start(
-      { facingMode: "environment" },
-      {
-        fps: 12,
-        qrbox: { width: 280, height: 140 }
-      },
-      async code => {
-        if (sent) return;
-        sent = true;
+      actif = true;
+      document.getElementById("message").textContent =
+        "Caméra active : présente le code-barres devant l'objectif.";
+
+    } catch (err) {
+      document.getElementById("message").textContent =
+        "Impossible d'accéder à la caméra : " + err;
+    }
+  }
+
+  async function transmettreCode(code) {
+    if (lectureEnCours) return;
+    lectureEnCours = true;
+
+    try {
+      if (scanner && actif) {
+        await scanner.stop();
+        actif = false;
+      }
+
+      const origineApplication = document.referrer
+        ? new URL(document.referrer).origin
+        : null;
+
+      if (window.opener && origineApplication) {
+        window.opener.postMessage(
+          {
+            type: "INVENTAIRE_BARCODE",
+            code: String(code).trim()
+          },
+          origineApplication
+        );
 
         document.getElementById("message").textContent =
-          "Code détecté : " + code;
+          "Code détecté : " + code + ". Retour à l'inventaire...";
 
-        await stopScanner();
+        setTimeout(() => window.close(), 700);
 
-        if (window.opener && !window.opener.closed) {
-          window.opener.postMessage(
-            {
-              type: "INVENTAIRE_BARCODE",
-              code: code
-            },
-            "*"
-          );
-
-          document.getElementById("message").textContent =
-            "Code transmis. Retour à l'inventaire...";
-
-          setTimeout(() => window.close(), 700);
-        } else {
-          document.getElementById("message").textContent =
-            "Fenêtre d'inventaire introuvable. Code : " + code;
-        }
+      } else {
+        document.getElementById("message").textContent =
+          "Code détecté : " + code +
+          ". La transmission automatique n'est pas disponible. " +
+          "Note ce code et retourne à l'inventaire pour le saisir manuellement.";
       }
-    );
 
-    running = true;
-    document.getElementById("message").textContent =
-      "Scanner actif.";
-
-  } catch (err) {
-    document.getElementById("message").textContent =
-      "Erreur caméra : " + err;
-  }
-}
-
-async function stopScanner() {
-  if (scanner && running) {
-    try {
-      await scanner.stop();
-      scanner.clear();
-    } catch (e) {
-      console.log(e);
+    } catch (err) {
+      lectureEnCours = false;
+      document.getElementById("message").textContent =
+        "Erreur pendant la lecture : " + err;
     }
-    running = false;
   }
-}
+
+  demarrerScanner();
 </script>
 </body>
 </html>
