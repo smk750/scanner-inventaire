@@ -1,0 +1,111 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner inventaire</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      text-align: center;
+      background: #f3f4f6;
+    }
+    button {
+      width: 100%;
+      padding: 16px;
+      margin: 12px 0;
+      border: 0;
+      border-radius: 8px;
+      background: #2563eb;
+      color: white;
+      font-size: 17px;
+    }
+    #reader { width: 100%; max-width: 500px; margin: auto; }
+    #message { margin: 15px; }
+  </style>
+</head>
+<body>
+  <h2>Scanner un produit</h2>
+  <p>Place le code-barres devant la caméra arrière.</p>
+
+  <div id="reader"></div>
+  <button id="start" onclick="startScanner()">Activer la caméra</button>
+  <button onclick="stopScanner()">Arrêter</button>
+  <div id="message">En attente...</div>
+
+<script>
+let scanner = null;
+let running = false;
+let sent = false;
+
+async function startScanner() {
+  if (running) return;
+
+  document.getElementById("message").textContent =
+    "Activation de la caméra...";
+
+  scanner = new Html5Qrcode("reader");
+
+  try {
+    await scanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 12,
+        qrbox: { width: 280, height: 140 }
+      },
+      async code => {
+        if (sent) return;
+        sent = true;
+
+        document.getElementById("message").textContent =
+          "Code détecté : " + code;
+
+        await stopScanner();
+
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(
+            {
+              type: "INVENTAIRE_BARCODE",
+              code: code
+            },
+            "*"
+          );
+
+          document.getElementById("message").textContent =
+            "Code transmis. Retour à l'inventaire...";
+
+          setTimeout(() => window.close(), 700);
+        } else {
+          document.getElementById("message").textContent =
+            "Fenêtre d'inventaire introuvable. Code : " + code;
+        }
+      }
+    );
+
+    running = true;
+    document.getElementById("message").textContent =
+      "Scanner actif.";
+
+  } catch (err) {
+    document.getElementById("message").textContent =
+      "Erreur caméra : " + err;
+  }
+}
+
+async function stopScanner() {
+  if (scanner && running) {
+    try {
+      await scanner.stop();
+      scanner.clear();
+    } catch (e) {
+      console.log(e);
+    }
+    running = false;
+  }
+}
+</script>
+</body>
+</html>
